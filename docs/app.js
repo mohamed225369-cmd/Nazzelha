@@ -15,3 +15,29 @@ async function refresh(){const button=$('#refresh-release');button.disabled=true
 $$('[data-download]').forEach(a=>a.addEventListener('click',()=>{try{localStorage.setItem('nazzelha.last-requested-release',release.tag);}catch{} }));
 $$('[data-theme]').forEach(b=>b.addEventListener('click',()=>{const theme=b.dataset.theme;$$('[data-theme]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const img=$('#app-preview');img.src='assets/'+theme+'.webp';img.alt='لقطة حقيقية للشاشة الرئيسية في Nazzelha، الوضع '+(theme==='dark'?'الداكن':'الفاتح');}));
 const menu=$('.menu');const nav=$('#navigation');function closeMenu(){menu.setAttribute('aria-expanded','false');menu.setAttribute('aria-label','فتح القائمة');nav.classList.remove('open');}menu.addEventListener('click',()=>{if(nav.classList.contains('open'))closeMenu();else{nav.classList.add('open');menu.setAttribute('aria-expanded','true');menu.setAttribute('aria-label','إغلاق القائمة');}});nav.querySelectorAll('a').forEach(a=>a.addEventListener('click',closeMenu));document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});$('#refresh-release').addEventListener('click',refresh);render(FALLBACK,false);refresh();
+
+/* Desktop release channel never replaces Android's latest release. */
+const DESKTOP_FILES={windows:'Nazzelha-Windows-x64.zip',linux:'Nazzelha-Linux-x64.tar.gz'};
+async function refreshDesktop(){
+  const status=$('#desktop-status');
+  if(!status)return;
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),8000);
+  try{
+    const response=await fetch('https://api.github.com/repos/'+REPO+'/releases?per_page=100',{headers:{Accept:'application/vnd.github+json'},signal:controller.signal,cache:'no-store'});
+    if(!response.ok)throw Error('GitHub unavailable');
+    const list=await response.json();
+    if(!Array.isArray(list))throw Error('Invalid response');
+    const candidates=list.filter(x=>!x.draft&&!x.prerelease&&/^desktop-v\d+\.\d+\.\d+$/.test(x.tag_name)).sort((a,b)=>compare(b.tag_name.slice(8),a.tag_name.slice(8)));
+    const asset=(r,name)=>r.assets?.find(x=>x.name===name&&x.browser_download_url===RELEASES+'/download/'+r.tag_name+'/'+name&&Number.isSafeInteger(x.size)&&x.size>0);
+    const r=candidates.find(x=>Object.values(DESKTOP_FILES).every(n=>asset(x,n)&&asset(x,n+'.sha256')));
+    if(!r){status.textContent='نسخة الكمبيوتر لم تُنشر رسميًا بعد.';return;}
+    for(const [os,name] of Object.entries(DESKTOP_FILES)){
+      const a=asset(r,name),link=$('[data-desktop="'+os+'"]'),checksum=$('[data-desktop-sha="'+os+'"]');
+      link.href=a.browser_download_url;link.removeAttribute('aria-disabled');link.textContent=os==='windows'?'تحميل Windows':'تحميل Linux';
+      $('[data-desktop-meta="'+os+'"]').textContent=r.tag_name.replace('desktop-','')+' · '+(a.size/1e6).toFixed(1)+' MB';
+      checksum.href=asset(r,name+'.sha256').browser_download_url;checksum.hidden=false;
+    }
+    status.textContent='تم التحقق من أحدث إصدار للكمبيوتر على GitHub.';
+  }catch{status.textContent='تعذّر التحقق من إصدار الكمبيوتر. راجع صفحة GitHub Releases.';}finally{clearTimeout(timer);}
+}
+$('#refresh-release').addEventListener('click',refreshDesktop);refreshDesktop();
