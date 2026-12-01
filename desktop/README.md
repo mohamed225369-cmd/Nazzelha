@@ -1,0 +1,13 @@
+# Nazzelha Desktop 0.1.0
+
+Portable x86-64 first release for Windows 10/11 and modern glibc Linux desktops (built on Ubuntu 22.04; other distros not guaranteed). Extract the entire archive. Start Nazzelha.exe on Windows or ./Nazzelha on Linux (do not move the executable away from its accompanying files). Windows builds are unsigned and may trigger SmartScreen. Verify the SHA-256 file before opening. Linux requires a graphical desktop.
+
+Features: official yt-dlp engine, public single videos/Reels/Shorts from YouTube, Instagram, TikTok and Facebook, strict URL validation, actual source format IDs, video+audio/video-only/audio-only modes, MP3 conversion with FFmpeg, output folder selection, per-stream progress/cancel, dark/light theme. No browser cookies, private content, playlist/batch support, or desktop auto-updater in this initial version. Live extractor support depends on the platform and link; download only authorized media.
+
+The engine is bundled. FFmpeg and FFprobe (for separate streams and MP3) and Deno (recommended for YouTube challenge handling) are optional system dependencies: install them to PATH, then restart Nazzelha. On Windows run the included setup-dependencies.ps1 in PowerShell or install through winget (Gyan.FFmpeg and DenoLand.Deno). On Debian/Ubuntu use sh setup-dependencies.sh; other distributions use the system package manager. Deno instructions: https://docs.deno.com/runtime/getting_started/installation/. Without FFmpeg the UI only offers directly downloadable streams; without Deno some YouTube links may fail. The package doesn't install anything automatically or require admin privileges for normal use.
+
+Source development (Python 3.12 + Tk): python fetch_engine.py; python -m unittest discover -v; python app.py. Packaging: python -m pip install pyinstaller==6.22.3; python package.py (Linux needs xvfb).
+
+Bundled upstream engine: https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23 ; upstream source and license notices are included/referenced in tools/. FFmpeg and Deno are not redistributed. PyInstaller has its own bootloader exception. This release is separate from the Android release stream, and its version must not replace Android's latest update manifest.
+
+CI gates: source unit tests, official engine SHA-256 and version check, locally hosted generated media fixture (download and conversion), packaged UI smoke on both systems, archive hashes, then desktop-only GitHub release. Live downloads from each external platform still require authorized media tests.

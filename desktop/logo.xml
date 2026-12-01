@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="48dp" android:height="48dp" android:viewportWidth="880" android:viewportHeight="880">
+    <group android:translateX="-184" android:translateY="-176">
+    <path android:pathData="M383,435 C400,421 425,429 425,454 L423,620 C423,729 514,819 624,819 C737,819 828,729 828,615 L828,477 C828,445 864,433 886,456 C947,511 981,590 981,673 C981,862 822,1013 624,1013 C426,1013 267,861 267,674 C267,578 309,496 383,435 Z">
+        <aapt:attr name="android:fillColor"><gradient android:startX="300" android:startY="430" android:endX="850" android:endY="1000" android:startColor="#FF806F" android:centerColor="#FF6F61" android:endColor="#FF5D54" android:type="linear"/></aapt:attr>
+    </path>
+    <path android:pathData="M490,291 C490,237 546,201 595,230 L791,358 C838,388 838,444 792,475 L589,609 C545,638 490,604 490,550 Z">
+        <aapt:attr name="android:fillColor"><gradient android:startX="500" android:startY="220" android:endX="760" android:endY="610" android:startColor="#FF8875" android:centerColor="#FF7465" android:endColor="#FF5D54" android:type="linear"/></aapt:attr>
+    </path>
+    </group>
+</vector>

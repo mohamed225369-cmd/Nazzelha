@@ -1,0 +1,102 @@
+name: Build and release Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: windows
+          - os: ubuntu-22.04
+            artifact: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk xvfb xauth ffmpeg
+      - name: Install Windows test dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          Add-Content $env:GITHUB_PATH "C:\ProgramData\chocolatey\bin"
+      - name: Install packaging tools
+        run: python -m pip install pyinstaller==6.22.3
+      - name: Verify official engine and run unit tests
+        working-directory: desktop
+        run: |
+          python fetch_engine.py
+          python -m unittest discover -v
+      - name: Verify actual media download and conversion
+        working-directory: desktop
+        run: python test_media.py
+      - name: Build and smoke-test portable application
+        working-directory: desktop
+        run: python package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.artifact }}
+          path: desktop/out/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: packages
+          merge-multiple: true
+      - name: Verify archives
+        working-directory: packages
+        run: |
+          test -f Nazzelha-Windows-x64.zip
+          test -f Nazzelha-Linux-x64.tar.gz
+          sha256sum -c Nazzelha-Windows-x64.zip.sha256
+          sha256sum -c Nazzelha-Linux-x64.tar.gz.sha256
+          unzip -l Nazzelha-Windows-x64.zip | grep -F Nazzelha.exe
+          tar -tzf Nazzelha-Linux-x64.tar.gz > /tmp/nazzelha-archive.txt
+          grep -Fx Nazzelha/Nazzelha /tmp/nazzelha-archive.txt
+      - name: Publish desktop release without changing Android latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          VERSION=$(cd desktop && python -c 'import engine; print(engine.VERSION)')
+          TAG="desktop-v$VERSION"
+          if gh release view "$TAG" --json isDraft --jq '.isDraft' >/tmp/desktop-draft 2>/dev/null; then
+            if [ "$(cat /tmp/desktop-draft)" = "false" ]; then
+              echo "Release already published; refusing to overwrite. Bump desktop VERSION for a new release."
+              exit 0
+            fi
+            gh release upload "$TAG" packages/* --clobber
+          else
+            gh release create "$TAG" packages/* --target "$GITHUB_SHA" --title "Nazzelha Desktop v$VERSION" --notes "Portable Windows/Linux x64. Extract all files. FFmpeg and Deno are optional system dependencies. Windows binaries are unsigned. External platform downloads have not been fully validated." --draft --latest=false
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name' > /tmp/desktop-assets
+          grep -Fx Nazzelha-Windows-x64.zip /tmp/desktop-assets
+          grep -Fx Nazzelha-Linux-x64.tar.gz /tmp/desktop-assets
+          grep -Fx Nazzelha-Windows-x64.zip.sha256 /tmp/desktop-assets
+          grep -Fx Nazzelha-Linux-x64.tar.gz.sha256 /tmp/desktop-assets
+          gh release edit "$TAG" --draft=false --latest=false
