@@ -20,7 +20,7 @@ jobs:
           - os: ubuntu-22.04
             artifact: linux
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,24 +30,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk xvfb xauth ffmpeg
-      - name: Install Windows test dependencies
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install ffmpeg -y --no-progress
-          Add-Content $env:GITHUB_PATH "C:\ProgramData\chocolatey\bin"
+          sudo apt-get install -y python3-tk xvfb xauth
       - name: Install packaging tools
         run: python -m pip install pyinstaller==6.22.3
-      - name: Verify official engine and run unit tests
+      - name: Verify pinned bundled tools and run unit tests
         working-directory: desktop
         run: |
           python fetch_engine.py
           python -m unittest discover -v
-      - name: Verify actual media download and conversion
-        working-directory: desktop
-        run: python test_media.py
-      - name: Build and smoke-test portable application
+      - name: Build, extract and test all-in-one portable application
         working-directory: desktop
         run: python package.py
       - uses: actions/upload-artifact@v4
@@ -75,9 +66,16 @@ jobs:
           test -f Nazzelha-Linux-x64.tar.gz
           sha256sum -c Nazzelha-Windows-x64.zip.sha256
           sha256sum -c Nazzelha-Linux-x64.tar.gz.sha256
-          unzip -l Nazzelha-Windows-x64.zip | grep -F Nazzelha.exe
-          tar -tzf Nazzelha-Linux-x64.tar.gz > /tmp/nazzelha-archive.txt
-          grep -Fx Nazzelha/Nazzelha /tmp/nazzelha-archive.txt
+          unzip -Z1 Nazzelha-Windows-x64.zip > /tmp/nazzelha-windows.txt
+          tar -tzf Nazzelha-Linux-x64.tar.gz > /tmp/nazzelha-linux.txt
+          grep -Fx Nazzelha/Nazzelha.exe /tmp/nazzelha-windows.txt
+          grep -Fx Nazzelha/Nazzelha /tmp/nazzelha-linux.txt
+          for tool in yt-dlp ffmpeg ffprobe deno; do
+            grep -Fx "Nazzelha/tools/$tool.exe" /tmp/nazzelha-windows.txt
+            grep -Fx "Nazzelha/tools/$tool" /tmp/nazzelha-linux.txt
+          done
+          grep -Fx Nazzelha/THIRD_PARTY.md /tmp/nazzelha-windows.txt
+          grep -Fx Nazzelha/THIRD_PARTY.md /tmp/nazzelha-linux.txt
       - name: Publish desktop release without changing Android latest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,7 +90,7 @@ jobs:
             fi
             gh release upload "$TAG" packages/* --clobber
           else
-            gh release create "$TAG" packages/* --target "$GITHUB_SHA" --title "Nazzelha Desktop v$VERSION" --notes "Portable Windows/Linux x64. Extract all files. FFmpeg and Deno are optional system dependencies. Windows binaries are unsigned. External platform downloads have not been fully validated." --draft --latest=false
+            gh release create "$TAG" packages/* --target "$GITHUB_SHA" --title "Nazzelha Desktop v$VERSION" --notes "Portable Windows/Linux x64. Extract all files. Includes verified yt-dlp, FFmpeg, FFprobe and Deno. No separate dependency setup or PATH configuration. The extracted packages must pass local media download, MP3 conversion, stream merging and GUI tests. Windows binaries are unsigned. External platform downloads have not been fully validated." --draft --latest=false
           fi
           gh release view "$TAG" --json assets --jq '.assets[].name' > /tmp/desktop-assets
           grep -Fx Nazzelha-Windows-x64.zip /tmp/desktop-assets

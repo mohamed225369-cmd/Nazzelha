@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from dataclasses import dataclass
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 SITES = {
     "YouTube": {"youtube.com","www.youtube.com","m.youtube.com","youtu.be"},
@@ -32,9 +32,9 @@ def platform(url: str) -> str:
 
 def tool(name: str) -> str | None:
     suffix = ".exe" if os.name=="nt" else ""
-    for p in (ROOT/"tools"/(name+suffix), ROOT/(name+suffix)):
-        if p.is_file(): return str(p)
-    return shutil.which(name)
+    # Never mix a system FFmpeg with bundled FFprobe or trust PATH.
+    p = ROOT/"tools"/(name+suffix)
+    return str(p.resolve()) if p.is_file() else None
 
 def ffmpeg_ready() -> bool:
     return bool(tool("ffmpeg") and tool("ffprobe"))
@@ -44,9 +44,10 @@ def base_command() -> list[str]:
     if not exe: raise RuntimeError("yt-dlp was not found. Extract the full official package.")
     args=[exe,"--ignore-config","--no-playlist","--no-mtime","--socket-timeout","20","--retries","3","--fragment-retries","3","--no-color"]
     ff=tool("ffmpeg")
-    if ff and tool("ffprobe"): args += ["--ffmpeg-location",str(Path(ff).parent)]
     deno=tool("deno")
-    if deno: args += ["--js-runtimes","deno:"+deno]
+    if not ff or not tool("ffprobe") or not deno:
+        raise RuntimeError("Portable tools are missing. Extract the full official archive again.")
+    args += ["--ffmpeg-location",str(Path(ff).parent),"--no-js-runtimes","--js-runtimes","deno:"+deno]
     return args
 
 def inspect_command(url: str) -> list[str]:

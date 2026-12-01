@@ -16,6 +16,19 @@ class Tests(unittest.TestCase):
         self.assertTrue(any(c.convert for c in full));self.assertFalse(any(c.convert for c in plain))
         self.assertFalse(any("9999" in c.label for c in full))
         with self.assertRaises(ValueError):e.choices({"_type":"playlist","entries":[]},True)
+    def test_bundle_only(self):
+        with tempfile.TemporaryDirectory(prefix="tools path ") as d,patch.object(e,"ROOT",Path(d)),patch.object(e.shutil,"which",side_effect=AssertionError("PATH lookup forbidden")):
+            self.assertIsNone(e.tool("ffmpeg"))
+            (Path(d)/"tools").mkdir()
+            suffix=".exe" if e.os.name=="nt" else ""
+            for name in ("yt-dlp","ffmpeg","ffprobe","deno"):
+                (Path(d)/"tools"/(name+suffix)).touch()
+            args=e.base_command()
+            self.assertEqual(args[args.index("--ffmpeg-location")+1],str((Path(d)/"tools").resolve()))
+            self.assertEqual(args[args.index("--js-runtimes")+1],"deno:"+e.tool("deno"))
+            self.assertTrue(e.ffmpeg_ready())
+            (Path(d)/"tools"/("ffprobe"+suffix)).unlink()
+            with self.assertRaises(RuntimeError):e.base_command()
     def test_command(self):
         with tempfile.TemporaryDirectory() as d,patch.object(e,"base_command",return_value=["engine"]),patch.object(e,"ffmpeg_ready",return_value=True):
             c=e.Choice("MP3","140","Audio only",True)

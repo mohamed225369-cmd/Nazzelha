@@ -84,9 +84,8 @@ class App:
         controls=ttk.Frame(self.main);controls.pack(fill="x",pady=12)
         self.download=ttk.Button(controls,text="Download selected format",style="Accent.TButton",command=self.start_download,state="disabled");self.download.pack(side="left",ipady=5)
         self.cancel=ttk.Button(controls,text="Cancel",state="disabled",command=self.stop);self.cancel.pack(side="left",padx=10)
-        ttk.Button(controls,text="Updates / setup",command=lambda:webbrowser.open(RELEASE)).pack(side="right")
+        ttk.Button(controls,text="Check releases",command=lambda:webbrowser.open(RELEASE)).pack(side="right")
         ttk.Label(self.main,textvariable=self.dep,style="Muted.TLabel",wraplength=570).pack(anchor="w")
-        ttk.Button(self.main,text="Install FFmpeg / Deno (instructions)",command=lambda:webbrowser.open("https://github.com/mohamed225369-cmd/Nazzelha/tree/main/desktop")).pack(anchor="w",pady=5)
         self.url.trace_add("write",self.changed);self.combo.bind("<<ComboboxSelected>>",lambda _:self.sync());self.entry.bind("<Return>",lambda _:self.analyze_link())
         root.protocol("WM_DELETE_WINDOW",self.close);self.paint();self.dependencies();self.poll()
     def paint(self):
@@ -97,7 +96,7 @@ class App:
         for n in ("TButton","Accent.TButton"): self.style.map(n,background=[("active",c["accent"])],foreground=[("active",c["ink"]),("disabled",c["muted"])])
     def toggle(self): self.theme.set("Light" if self.theme.get()=="Dark" else "Dark");self.paint();self.persist()
     def persist(self): save_settings({"theme":self.theme.get(),"folder":self.folder.get()})
-    def dependencies(self): self.dep.set("Engine: "+("ready" if e.tool("yt-dlp") else "missing")+"   •   FFmpeg: "+("ready" if e.ffmpeg_ready() else "not installed; merge and MP3 unavailable")+"   •   Deno: "+("ready" if e.tool("deno") else "not installed; some YouTube links may fail"))
+    def dependencies(self): self.dep.set("All-in-one portable engine ready • yt-dlp / FFmpeg / FFprobe / Deno" if all(e.tool(n) for n in ("yt-dlp","ffmpeg","ffprobe","deno")) else "Incomplete package. Extract the entire official archive again.")
     def paste(self):
         try:self.url.set(self.root.clipboard_get().strip())
         except tk.TclError:pass
@@ -188,5 +187,12 @@ if __name__=="__main__":
     if "--version" in sys.argv:print(e.VERSION);sys.exit(0)
     root=tk.Tk();app=App(root)
     if "--smoke" in sys.argv:
-        root.update_idletasks();assert app.main.winfo_exists();assert app.download.instate(["disabled"]);app.toggle();app.toggle();root.after(300,root.destroy)
+        root.update_idletasks();assert app.main.winfo_exists();assert app.download.instate(["disabled"])
+        for name,flag in (("yt-dlp","--version"),("ffmpeg","-version"),("ffprobe","-version"),("deno","--version")):
+            exe=e.tool(name)
+            assert exe and Path(exe).parent==e.ROOT/"tools",name
+            assert e.Runner().run([exe,flag],timeout=30).strip(),name
+        cmd=e.base_command();assert cmd[cmd.index("--ffmpeg-location")+1]==str(e.ROOT/"tools")
+        assert cmd[cmd.index("--js-runtimes")+1]=="deno:"+e.tool("deno")
+        app.toggle();app.toggle();root.after(300,root.destroy)
     root.mainloop()

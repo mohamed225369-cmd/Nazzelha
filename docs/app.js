@@ -38,6 +38,9 @@ async function refreshDesktop(){
       checksum.href=asset(r,name+'.sha256').browser_download_url;checksum.hidden=false;
     }
     status.textContent='تم التحقق من أحدث إصدار للكمبيوتر على GitHub.';
+    const bundled=compare(r.tag_name.slice(8),'v0.1.1')>=0;
+    const deps=$('#desktop-deps');
+    if(deps)deps.textContent=bundled?'حزمة واحدة تشمل yt-dlp وFFmpeg وFFprobe وDeno. فك الضغط وشغّل التطبيق، بدون تثبيت أدوات إضافية.':'الإصدار الحالي يتطلب FFmpeg وDeno لبعض الوظائف. النسخة المجمعة بالكامل لم تُنشر بعد.';
   }catch{status.textContent='تعذّر التحقق من إصدار الكمبيوتر. راجع صفحة GitHub Releases.';}finally{clearTimeout(timer);}
 }
 $('#refresh-release').addEventListener('click',refreshDesktop);refreshDesktop();
