@@ -1,0 +1,7 @@
+# Quick Capture — v0.6.0 candidate
+
+Android only, no new backend. A user-initiated text share opens Nazzelha, validates the source with PlatformLinks, fills the URL and lets the user request the actual formats. The share never starts a media download automatically. If an operation is busy, ask the user to share again rather than disrupting it.
+
+Optional floating icon: Settings > الأيقونة العائمة. Grant Android's Display over other apps permission, return and explicitly start it. Move it by dragging. Tap to open a focused, non-exported QuickCaptureActivity that reads at most one text clipboard item; show its validated URL and ask for confirmation. If no usable link exists, explain Share > Nazzelha. A floating window cannot discover the current video URL in another app. No AccessibilityService, screenshot, clipboard listener, background clipboard read, automatic restart, boot receiver or credential access. Stop through the settings, capture dialog, or foreground notification.
+
+Uses an Android special-use foreground service for the user-visible shortcut. Android/OEM protected windows may hide overlays. On release, verify permission denial, starting/stopping, dragging, share with cold/warm app, unrelated/empty clipboard, valid clipboard, notification stop, and actual authorized videos on physical devices. CI checks text share and overlay appearance/removal on emulators. Does not assert live external download success. The candidate stays on quick-capture until tested; existing public v0.5.9 is unchanged.

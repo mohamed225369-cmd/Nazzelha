@@ -161,4 +161,35 @@ if grep -E "Process: $PACKAGE([, ]|$)" "$OUT/crash.txt"; then
   echo "Application crashed during smoke test."
   exit 1
 fi
-echo "PASS: installed, opened, navigated, switched themes, no app crash."
+# Test share import without accessing a real third-party video or downloading.
+adb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://www.youtube.com/watch?v=abcdefghijk' -n "$PACKAGE/.MainActivity"
+ui 'تم التعرف على YouTube' assert
+ui 'تحميل' assert
+adb exec-out screencap -p > "$OUT/quick-share.png"
+navigate 'الإعدادات' 'الأيقونة العائمة'
+ui 'الأيقونة العائمة' tap
+ui 'السماح بالظهور' assert
+ui 'رجوع' tap
+# Grant only on the disposable emulator; production still requires user permission.
+adb shell appops set "$PACKAGE" SYSTEM_ALERT_WINDOW allow
+ui 'الأيقونة العائمة' tap
+ui 'تشغيل الأيقونة' tap
+for i in $(seq 1 10); do
+  adb shell dumpsys window windows > "$OUT/bubble-window.txt"
+  if grep -q 'NazzelhaBubble' "$OUT/bubble-window.txt"; then break; fi
+  sleep 1
+done
+grep -q 'NazzelhaBubble' "$OUT/bubble-window.txt"
+adb exec-out screencap -p > "$OUT/floating-bubble.png"
+ui 'الأيقونة العائمة' tap
+ui 'إيقاف الأيقونة' tap
+for i in $(seq 1 10); do
+  adb shell dumpsys window windows > "$OUT/bubble-stopped.txt"
+  if ! grep -q 'NazzelhaBubble' "$OUT/bubble-stopped.txt"; then break; fi
+  sleep 1
+done
+! grep -q 'NazzelhaBubble' "$OUT/bubble-stopped.txt"
+adb shell appops set "$PACKAGE" SYSTEM_ALERT_WINDOW default
+adb logcat -d -b crash > "$OUT/crash.txt"
+if grep -E "Process: $PACKAGE([, ]|$)" "$OUT/crash.txt"; then exit 1; fi
+echo "PASS: explicit share import, opt-in overlay start/stop, no app crash."
