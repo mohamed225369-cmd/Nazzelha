@@ -1,0 +1,123 @@
+name: Android compatibility (published v0.6.0)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-compatibility.yml'
+      - '.github/scripts/android-compatibility*.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    name: Verify exact published APK and matching native test artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download unchanged release APKs
+        run: |
+          mkdir -p compatibility
+          curl --fail --location --retry 3 --output compatibility/current-arm64.apk https://github.com/mohamed225369-cmd/Nazzelha/releases/download/v0.6.0/Nazzelha-arm64.apk
+          curl --fail --location --retry 3 --output compatibility/previous-arm64.apk https://github.com/mohamed225369-cmd/Nazzelha/releases/download/v0.5.9/Nazzelha-arm64.apk
+          printf '%s\n' 'd4f037870ff9a0075895fc930d149c651ce6c0ece38ba58387d584885a1cc8bb  compatibility/current-arm64.apk' '738afd65ea0a21ff46f3dd652c6fed98ef916bfdb64c8af29e40c24ef86e1361  compatibility/previous-arm64.apk' | sha256sum -c -
+      - name: Verify source workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run view 47153912328 --repo "${{ github.repository }}" --json conclusion,headSha --jq 'select(.conclusion=="success" and .headSha=="b17d5b045ab2d127051b157150ceb411817e691b") | .headSha' | grep -Fx b17d5b045ab2d127051b157150ceb411817e691b
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nazzelha-x86_64-engine-test-only
+          path: native
+          run-id: 47153912328
+          github-token: ${{ github.token }}
+      - name: Verify APK metadata and signatures for Android 10 through 15
+        shell: bash
+        run: |
+          mv native/app-debug.apk compatibility/native-x86_64.apk
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -x "$SDK/build-tools/35.0.0/apksigner" ]; then
+            MANAGER=$(find "$SDK/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)
+            "$MANAGER" --sdk_root="$SDK" 'build-tools;35.0.0'
+          fi
+          AAPT="$SDK/build-tools/35.0.0/aapt"
+          SIGN="$SDK/build-tools/35.0.0/apksigner"
+          for file in current-arm64 previous-arm64 native-x86_64; do
+            "$AAPT" dump badging "compatibility/$file.apk" > "compatibility/$file.badging.txt"
+            grep -F "package: name='com.clipshelf.app'" "compatibility/$file.badging.txt"
+            grep -F "sdkVersion:'29'" "compatibility/$file.badging.txt"
+            "$SIGN" verify --min-sdk-version 29 --max-sdk-version 35 --verbose --print-certs "compatibility/$file.apk" | tee "compatibility/$file.signature.txt"
+          done
+          grep -F "versionCode='15' versionName='0.6.0'" compatibility/current-arm64.badging.txt
+          grep -F "versionCode='15' versionName='0.6.0'" compatibility/native-x86_64.badging.txt
+          grep -F "versionCode='14' versionName='0.5.9'" compatibility/previous-arm64.badging.txt
+          grep -F "native-code: 'arm64-v8a'" compatibility/current-arm64.badging.txt
+          grep -F "native-code: 'arm64-v8a'" compatibility/previous-arm64.badging.txt
+          grep -F "native-code: 'x86_64'" compatibility/native-x86_64.badging.txt
+          diff <(grep 'Signer #1 certificate SHA-256 digest:' compatibility/current-arm64.signature.txt) <(grep 'Signer #1 certificate SHA-256 digest:' compatibility/previous-arm64.signature.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-inputs
+          path: compatibility/
+          if-no-files-found: error
+          retention-days: 7
+  install:
+    name: Android API ${{ matrix.api }} (${{ matrix.os }})
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 29
+            os: Android 10
+          - api: 30
+            os: Android 11
+          - api: 31
+            os: Android 12
+          - api: 32
+            os: Android 12L
+          - api: 33
+            os: Android 13
+          - api: 34
+            os: Android 14
+          - api: 35
+            os: Android 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: compatibility-inputs
+          path: compatibility
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Install, launch and verify compatibility
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          disk-size: 4096M
+          emulator-boot-timeout: 600
+          emulator-options: -cores 2 -no-window -no-snapshot -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash .github/scripts/android-compatibility.sh ${{ matrix.api }} diagnostics compatibility
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compatibility-api${{ matrix.api }}
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
