@@ -5,77 +5,83 @@ OUT="$(realpath -m "$2")"
 ASSETS="$(realpath "$3")"
 PACKAGE=com.clipshelf.app
 mkdir -p "$OUT"
-MODE="not-yet-selected"
-UPGRADE="not-run"
-trap 'rc=$?; {
-  echo "API: $API"
-  echo "Mode: $MODE"
-  echo "Official ARM64 upgrade: $UPGRADE"
-  echo "Exit code: $rc"
-} | tee "$OUT/result.txt"
-if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-  printf "### Android API %s\n\n- Package tested: %s\n- Official ARM64 upgrade: %s\n- Exit code: %s\n" "$API" "$MODE" "$UPGRADE" "$rc" >> "$GITHUB_STEP_SUMMARY"
-fi' EXIT
-
+CLEAN="not run"
+LAUNCH="not run"
+UPGRADE="not run"
+UPGRADE_LAUNCH="not run"
+NATIVE="not run"
+finish() {
+  rc=$?
+  {
+    echo "API: $API"
+    echo "Official ARM64 clean install: $CLEAN"
+    echo "Official ARM64 clean launch: $LAUNCH"
+    echo "Official ARM64 upgrade: $UPGRADE"
+    echo "Official ARM64 upgrade launch: $UPGRADE_LAUNCH"
+    echo "Native x86_64 runtime: $NATIVE"
+    echo "Native ARM64 engine: NOT TESTED (x86_64 emulator)"
+    echo "Exit code: $rc"
+  } | tee "$OUT/result.txt"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '### Android API %s\n\n' "$API" >> "$GITHUB_STEP_SUMMARY"
+    sed 's/^/- /' "$OUT/result.txt" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+trap finish EXIT
 adb wait-for-device
 adb shell getprop > "$OUT/device-properties.txt"
 adb shell getprop ro.build.version.sdk | tr -d '\r' | tee "$OUT/api.txt"
 grep -qx "$API" "$OUT/api.txt"
 adb shell getprop ro.product.cpu.abilist | tr -d '\r' | tee "$OUT/abi.txt"
+adb shell getprop ro.product.cpu.abi | tr -d '\r' | tee "$OUT/primary-abi.txt"
+grep -qx x86_64 "$OUT/primary-abi.txt"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard || true
-# Prefer the unchanged, signed, published ARM64 APK. A native x86_64 image
-# with no ARM64 translation is an emulator limitation, not a device result.
-if grep -qw arm64-v8a "$OUT/abi.txt"; then
-  MODE="official signed ARM64 APK"
-  APK="$ASSETS/current-arm64.apk"
-  ABI="arm64-v8a"
+# Run child processes with their own strict shell settings; preserve all outcomes
+# even when an earlier diagnostic fails.
+set +e
+bash .github/scripts/android-compatibility-arm64.sh clean "$OUT/official-clean" "$ASSETS"
+clean_rc=$?
+set -e
+if [[ -f "$OUT/official-clean/install-result.txt" ]]; then
+  CLEAN="$(cat "$OUT/official-clean/install-result.txt")"
 else
+  CLEAN="FAIL or incomplete"
+fi
+if [[ "$CLEAN" == PASS ]]; then
+  LAUNCH="FAIL or incomplete"
+  [[ ! -f "$OUT/official-clean/launch-result.txt" ]] || LAUNCH="$(cat "$OUT/official-clean/launch-result.txt")"
+fi
+upgrade_rc=0
+if [[ "$clean_rc" -eq 77 ]]; then
+  UPGRADE="not tested: emulator does not support ARM64"
+else
+  # Attempt the signed upgrade even if clean launch failed.
   set +e
-  adb install "$ASSETS/current-arm64.apk" > "$OUT/arm64-install-attempt.txt" 2>&1
-  result=$?
+  bash .github/scripts/android-compatibility-arm64.sh upgrade "$OUT/official-upgrade" "$ASSETS"
+  upgrade_rc=$?
   set -e
-  cat "$OUT/arm64-install-attempt.txt"
-  if grep -xq Success "$OUT/arm64-install-attempt.txt"; then
-    # An inconsistent reported ABI list is not proof of translation.
-    # Record the surprising install; test the native build for runtime.
-    adb uninstall "$PACKAGE"
-    echo "ARM64 package installation accepted; ARM64 runtime ABI not advertised." >> "$OUT/arm64-install-attempt.txt"
-  elif grep -Eq 'INSTALL_FAILED_NO_MATCHING_ABIS|INSTALL_FAILED_CPU_ABI_INCOMPATIBLE' "$OUT/arm64-install-attempt.txt"; then
-    echo "Official ARM64 package cannot run on this x86 emulator (ABI mismatch)." >> "$OUT/arm64-install-attempt.txt"
-  else
-    echo "Unexpected official APK install failure (exit $result). Do not hide it with a fallback."
-    exit 1
+  UPGRADE="FAIL or incomplete"
+  [[ ! -f "$OUT/official-upgrade/install-result.txt" ]] || UPGRADE="$(cat "$OUT/official-upgrade/install-result.txt")"
+  if [[ "$UPGRADE" == PASS ]]; then
+    UPGRADE_LAUNCH="FAIL or incomplete"
+    [[ ! -f "$OUT/official-upgrade/launch-result.txt" ]] || UPGRADE_LAUNCH="$(cat "$OUT/official-upgrade/launch-result.txt")"
   fi
-  MODE="same-commit native x86_64 test APK; ARM64 runtime unverified"
-  APK="$ASSETS/native-x86_64.apk"
-  ABI="x86_64"
 fi
-bash .github/scripts/android-compatibility-smoke.sh "$APK" "$OUT/clean" 0 "$ABI"
-if [[ "$ABI" == arm64-v8a ]]; then
-  UPGRADE="failed or incomplete"
-  mkdir -p "$OUT/upgrade"
-  adb uninstall "$PACKAGE" | tee "$OUT/upgrade/uninstall.txt"
-  adb install "$ASSETS/previous-arm64.apk" 2>&1 | tee "$OUT/upgrade/previous-install.txt"
-  grep -xq Success "$OUT/upgrade/previous-install.txt"
-  adb shell dumpsys package "$PACKAGE" > "$OUT/upgrade/previous-package.txt"
-  grep -Eq 'versionCode=14([[:space:]]|$)' "$OUT/upgrade/previous-package.txt"
-  # Do not force downgrade or clear application data.
-  adb install -r "$ASSETS/current-arm64.apk" 2>&1 | tee "$OUT/upgrade/update-install.txt"
-  grep -xq Success "$OUT/upgrade/update-install.txt"
-  adb shell dumpsys package "$PACKAGE" > "$OUT/upgrade/current-package.txt"
-  grep -Eq 'versionCode=15([[:space:]]|$)' "$OUT/upgrade/current-package.txt"
-  adb logcat -c
-  adb shell am start -W -n "$PACKAGE/.MainActivity" | tee "$OUT/upgrade/launch.txt"
-  grep -Eq '^Status:[[:space:]]+ok' "$OUT/upgrade/launch.txt"
-  sleep 5
-  adb shell pidof "$PACKAGE" | tee "$OUT/upgrade/pid.txt"
-  grep -Eq '[0-9]' "$OUT/upgrade/pid.txt"
-  adb logcat -d -b crash > "$OUT/upgrade/crash.txt"
-  ! grep -E "Process: $PACKAGE([, ]|$)" "$OUT/upgrade/crash.txt"
-  adb exec-out screencap -p > "$OUT/upgrade/screen.png"
-  UPGRADE="PASS: published v0.5.9 to v0.6.0, adb install -r"
-else
-  UPGRADE="not tested: ARM64 runtime unsupported by emulator"
+# Test the same-commit native x86_64 engine on every API, never run the
+# ARM64 engine through the emulator's translation layer.
+if adb shell pm path "$PACKAGE" 2>/dev/null | grep -q '^package:'; then
+  adb uninstall "$PACKAGE" | tee "$OUT/before-native-uninstall.txt"
+  grep -xq Success "$OUT/before-native-uninstall.txt"
 fi
-echo "PASS: compatibility smoke completed for $MODE"
+set +e
+bash .github/scripts/android-compatibility-smoke.sh "$ASSETS/native-x86_64.apk" "$OUT/native-x86_64" 0 x86_64
+native_rc=$?
+set -e
+if [[ "$native_rc" -eq 0 ]]; then NATIVE="PASS"; else NATIVE="FAIL ($native_rc)"; fi
+# A documented lack of emulator ABI is not an app pass or a failure.
+# Every unexpected install/launch/upgrade/runtime failure still fails the job.
+if [[ ( "$clean_rc" -eq 0 || "$clean_rc" -eq 77 ) && "$upgrade_rc" -eq 0 && "$native_rc" -eq 0 ]]; then
+  exit 0
+fi
+exit 1
